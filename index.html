@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Métatypes — Shadowrun Anarchy (non officiel)</title>
+    <title>Métatypes — Shadowrun (non officiel)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -816,10 +816,9 @@
         <div class="brand">
           <div class="mark">SR</div>
           <div>
-            <h1>Métatypes — Shadowrun Anarchy</h1>
+            <h1>Métatypes — Shadowrun Anarchy 2</h1>
             <p>
-              Base de données communautaire (non officiel) · éditions et traits
-              maison
+              Base de données communautaire (non officiel) · éditions et traits maison · source wikipedia
             </p>
           </div>
         </div>
@@ -915,7 +914,7 @@
               <option value="Humain"></option>
               <option value="Elfe"></option>
               <option value="Nain"></option>
-              <option value="Orc"></option>
+              <option value="Ork"></option>
               <option value="Troll"></option>
             </datalist>
           </div>
@@ -1069,8 +1068,8 @@
         },
         {
           id: "d4",
-          nom: "Orc classique",
-          categorie: "Orc",
+          nom: "Ork classique",
+          categorie: "Ork",
           description:
             "Homo sapiens robustus, apparu lors de la Gobelinisation, le 30 avril 2021.",
           image: "",
@@ -1188,21 +1187,30 @@
           renderGrid();
           return;
         }
-        const q = fb.query(
-          fb.collection(db, "metatypes"),
-          fb.orderBy("categorie"),
-          fb.orderBy("nom"),
-        );
+        // Pas d'orderBy côté Firestore (il exigerait un index composite) :
+        // le tri catégorie > nom est fait ici, côté navigateur.
+        const q = fb.query(fb.collection(db, "metatypes"));
+
         fb.onSnapshot(
           q,
           (snap) => {
-            metatypes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            console.log("Firestore : documents reçus =", snap.size);
+            metatypes = snap.docs
+              .map((d) => ({ id: d.id, ...d.data() }))
+              .sort(
+                (a, b) =>
+                  (a.categorie || "").localeCompare(b.categorie || "", "fr") ||
+                  (a.nom || "").localeCompare(b.nom || "", "fr"),
+              );
             populateCategoryFilter();
             renderGrid();
           },
           (err) => {
-            $("#grid").innerHTML =
-              `<div class="empty"><b>Connexion impossible</b>${err.message}</div>`;
+            console.error("Erreur Firestore :", err);
+            $("#grid").innerHTML = `<div class="empty">
+          <b>Erreur Firestore</b>
+          <div>${escapeHtml(err.message)}</div>
+        </div>`;
           },
         );
       }
