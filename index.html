@@ -324,15 +324,6 @@
         text-align: center;
         padding: 10px;
       }
-      .card .thumb .frame {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        pointer-events: none;
-        z-index: 2;
-      }
       .card .thumb::after {
         content: "";
         position: absolute;
@@ -512,9 +503,44 @@
         margin-top: 6px;
       }
 
+      .ed-set {
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel);
+        margin-bottom: 8px;
+      }
+      .ed-set summary {
+        cursor: pointer;
+        padding: 9px 12px;
+        font-family: var(--font-head);
+        font-size: 12.5px;
+        letter-spacing: 0.04em;
+        color: var(--text);
+      }
+      .ed-set summary small {
+        color: var(--text-faint);
+        font-family: var(--font-body);
+        letter-spacing: 0;
+        margin-left: 6px;
+      }
+      .ed-set[open] summary {
+        border-bottom: 1px solid var(--line);
+        color: var(--cyan);
+      }
+      .ed-body {
+        padding: 12px;
+      }
+      .ed-body .sub {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--text-dim);
+        font-family: var(--font-head);
+        margin: 14px 0 8px;
+      }
       .carac-grid {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
         gap: 10px;
       }
       .carac-grid .field {
@@ -701,13 +727,32 @@
 
       .sr-carac {
         display: grid;
-        grid-template-columns: repeat(6, 1fr);
+        grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
         gap: 8px;
       }
-      @media (max-width: 480px) {
-        .sr-carac {
-          grid-template-columns: repeat(3, 1fr);
-        }
+      .ed-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0 0 14px;
+      }
+      .ed-tabs button {
+        background: var(--bg-alt);
+        border: 1px solid var(--line);
+        color: var(--text-dim);
+        border-radius: 100px;
+        padding: 4px 11px;
+        font-family: var(--font-head);
+        font-size: 11px;
+        letter-spacing: 0.04em;
+      }
+      .ed-tabs button:hover {
+        border-color: var(--cyan);
+      }
+      .ed-tabs button.on {
+        border-color: var(--cyan);
+        color: var(--cyan);
+        background: var(--cyan-dim);
       }
       .sr-carac .c {
         background: var(--bg-alt);
@@ -905,36 +950,14 @@
             ></textarea>
           </div>
           <div class="field">
-            <label>Caractéristiques</label>
-            <div class="carac-grid">
-              <div class="field">
-                <label>FOR</label><input type="number" id="f-for" value="0" />
-              </div>
-              <div class="field">
-                <label>AGI</label><input type="number" id="f-agi" value="0" />
-              </div>
-              <div class="field">
-                <label>VOL</label><input type="number" id="f-vol" value="0" />
-              </div>
-              <div class="field">
-                <label>LOG</label><input type="number" id="f-log" value="0" />
-              </div>
-              <div class="field">
-                <label>CHA</label><input type="number" id="f-cha" value="0" />
-              </div>
-              <div class="field">
-                <label>ANA</label><input type="number" id="f-ana" value="0" />
-              </div>
+            <label>Caractéristiques et traits par édition</label>
+            <div class="hint" style="margin: 0 0 8px">
+              Les éditions qui partagent le même système sont regroupées : une
+              seule saisie vaut pour tout le groupe. Les caractéristiques
+              <b>et</b> les traits sont propres à chaque groupe. Ne remplissez
+              que les éditions qui vous intéressent.
             </div>
-          </div>
-          <div class="field">
-            <label>Traits</label>
-            <div class="traits-list" id="traits-list"></div>
-            <div style="margin-top: 8px">
-              <button class="btn small ghost" id="btn-add-trait" type="button">
-                + Ajouter un trait
-              </button>
-            </div>
+            <div id="carac-sets"></div>
           </div>
           <div class="error" id="form-error"></div>
         </div>
@@ -972,6 +995,49 @@
       };
 
       const IS_DEMO = firebaseConfig.apiKey === "YOUR_API_KEY";
+
+      /* ================================================================
+   SYSTÈMES PAR ÉDITION (caractéristiques + traits)
+   ------------------------------------------------------------
+   Chaque "système" regroupe les éditions de Shadowrun qui utilisent
+   les mêmes caractéristiques : on saisit les valeurs et les traits
+   UNE fois pour tout le groupe. Modifiez librement cette liste
+   (éditions d'un groupe, attributs, nouveau groupe...). L'id sert
+   de clé dans Firestore : ne le changez plus une fois des données
+   saisies.
+   ================================================================ */
+      const SYSTEMES = [
+        {
+          id: "anarchy",
+          label: "Anarchy",
+          editions: ["Anarchy 1", "Anarchy 2"],
+          attrs: ["FOR", "AGI", "VOL", "LOG", "CHA", "ANA"],
+        },
+        {
+          id: "sr123",
+          label: "Classique",
+          editions: ["SR1", "SR2", "SR3"],
+          attrs: ["CON", "RAP", "FOR", "CHA", "INT", "VOL"],
+        },
+        {
+          id: "sr456",
+          label: "Moderne",
+          editions: ["SR4", "SR5", "SR6"],
+          attrs: ["CON", "AGI", "RÉA", "FOR", "VOL", "LOG", "INT", "CHA", "CHN"],
+        },
+      ];
+
+      // Compatibilité : anciennes fiches (champs "carac" et "traits" = Anarchy).
+      function getCaracs(m) {
+        const out = { ...(m.caracs || {}) };
+        if (m.carac && !out.anarchy) out.anarchy = m.carac;
+        return out;
+      }
+      function getTraits(m) {
+        const out = { ...(m.traitsEd || {}) };
+        if (m.traits?.length && !out.anarchy) out.anarchy = m.traits;
+        return out;
+      }
       /* ================================================================
    2. DONNÉES DE DÉMONSTRATION (utilisées uniquement si Firebase
       n'est pas configuré, pour prévisualiser l'interface)
@@ -1252,8 +1318,11 @@
       function openDetail(id) {
         const m = metatypes.find((x) => x.id === id);
         if (!m) return;
-        const c = m.carac || {};
-        const traits = m.traits || [];
+        const caracs = getCaracs(m);
+        const traitsEd = getTraits(m);
+        const filled = SYSTEMES.filter(
+          (sys) => caracs[sys.id] || traitsEd[sys.id]?.length,
+        );
 
         $("#detail-card").innerHTML = `
     <div class="sr-image">
@@ -1275,27 +1344,23 @@
         <h4>Description</h4>
         <p class="sr-desc">${escapeHtml(m.description || "")}</p>
       </div>
+      ${
+        filled.length > 1
+          ? `<div class="sr-section" style="padding-bottom:0"><h4>Édition</h4><div class="ed-tabs">${filled
+              .map(
+                (sys) =>
+                  `<button type="button" data-set="${sys.id}">${escapeHtml(sys.editions.join(" · "))}</button>`,
+              )
+              .join("")}</div></div>`
+          : ""
+      }
       <div class="sr-section">
         <h4>Caractéristiques</h4>
-        <div class="sr-carac">
-          ${["FOR", "AGI", "VOL", "LOG", "CHA", "ANA"]
-            .map(
-              (k) => `
-            <div class="c"><div class="k">${k}</div><div class="v">${c[k] ?? "—"}</div></div>
-          `,
-            )
-            .join("")}
-        </div>
+        <div class="sr-carac" id="sr-carac"></div>
       </div>
       <div class="sr-section">
         <h4>Traits</h4>
-        ${
-          traits.length
-            ? `
-          <ul class="sr-traits">${traits.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>
-        `
-            : `<p class="none">Aucun trait renseigné.</p>`
-        }
+        <div id="sr-traits-box"></div>
         ${
           isAdmin
             ? `
@@ -1308,6 +1373,31 @@
       </div>
     </div>
   `;
+        const paintEdition = (setId) => {
+          const sys = SYSTEMES.find((x) => x.id === setId);
+          const vals = (sys && caracs[setId]) || {};
+          const traits = traitsEd[setId] || [];
+          $("#sr-carac").innerHTML = sys
+            ? Object.keys(vals).length
+              ? sys.attrs
+                  .map(
+                    (k) =>
+                      `<div class="c"><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(vals[k] ?? "—")}</div></div>`,
+                  )
+                  .join("")
+              : `<p class="none" style="color:var(--text-faint);font-style:italic;font-size:13px;margin:0">Non renseigné pour ces éditions.</p>`
+            : `<p class="none" style="color:var(--text-faint);font-style:italic;font-size:13px;margin:0">Aucune caractéristique renseignée.</p>`;
+          $("#sr-traits-box").innerHTML = traits.length
+            ? `<ul class="sr-traits">${traits.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>`
+            : `<p class="none">Aucun trait renseigné.</p>`;
+          $$("#detail-card .ed-tabs button").forEach((b) =>
+            b.classList.toggle("on", b.dataset.set === setId),
+          );
+        };
+        paintEdition(filled[0]?.id);
+        $$("#detail-card .ed-tabs button").forEach((b) =>
+          b.addEventListener("click", () => paintEdition(b.dataset.set)),
+        );
         if (isAdmin) {
           $("#detail-edit").onclick = () => {
             closeOverlay("overlay-detail");
@@ -1322,7 +1412,6 @@
    10. FORMULAIRE AJOUT / MODIFICATION
    ================================================================ */
       $("#btn-add").addEventListener("click", () => openForm(null));
-      $("#btn-add-trait").addEventListener("click", () => addTraitRow(""));
 
       function slugify(s) {
         return (s || "")
@@ -1343,7 +1432,7 @@
       $("#f-nom").addEventListener("input", updateNameSuggestion);
       $("#f-categorie").addEventListener("input", updateNameSuggestion);
 
-      function addTraitRow(value) {
+      function addTraitRow(container, value) {
         const row = document.createElement("div");
         row.className = "trait-row";
         row.innerHTML = `
@@ -1351,13 +1440,61 @@
     <button type="button" class="rm">✕</button>
   `;
         row.querySelector(".rm").addEventListener("click", () => row.remove());
-        $("#traits-list").appendChild(row);
+        container.appendChild(row);
+      }
+
+      function buildEditionForm(caracs, traitsEd) {
+        $("#carac-sets").innerHTML = SYSTEMES.map((sys) => {
+          const vals = caracs[sys.id] || {};
+          const hasData = caracs[sys.id] || traitsEd[sys.id]?.length;
+          const open =
+            hasData || (sys.id === "anarchy" && !Object.keys(caracs).length);
+          return `<details class="ed-set" data-set="${sys.id}" ${open ? "open" : ""}>
+            <summary>${escapeHtml(sys.label)}<small>${escapeHtml(sys.editions.join(" · "))}</small></summary>
+            <div class="ed-body">
+              <div class="sub" style="margin-top:0">Caractéristiques</div>
+              <div class="carac-grid">${sys.attrs
+                .map(
+                  (k) => `<div class="field"><label>${escapeHtml(k)}</label>
+                  <input type="text" data-k="${escapeAttr(k)}" value="${escapeAttr(vals[k] ?? "")}" placeholder="—"></div>`,
+                )
+                .join("")}</div>
+              <div class="sub">Traits</div>
+              <div class="traits-list"></div>
+              <div style="margin-top:8px"><button type="button" class="btn small ghost">+ Ajouter un trait</button></div>
+            </div></details>`;
+        }).join("");
+        $$("#carac-sets .ed-set").forEach((box) => {
+          const list = box.querySelector(".traits-list");
+          (traitsEd[box.dataset.set] || []).forEach((t) => addTraitRow(list, t));
+          box
+            .querySelector(".ed-body > div:last-child button")
+            .addEventListener("click", () => addTraitRow(list, ""));
+        });
+      }
+
+      function collectEditions() {
+        const caracs = {};
+        const traitsEd = {};
+        $$("#carac-sets .ed-set").forEach((box) => {
+          const vals = {};
+          box.querySelectorAll(".carac-grid input").forEach((i) => {
+            const v = i.value.trim();
+            if (v === "") return;
+            vals[i.dataset.k] = isNaN(Number(v)) ? v : Number(v);
+          });
+          if (Object.keys(vals).length) caracs[box.dataset.set] = vals;
+          const t = Array.from(box.querySelectorAll(".trait-row input"))
+            .map((i) => i.value.trim())
+            .filter(Boolean);
+          if (t.length) traitsEd[box.dataset.set] = t;
+        });
+        return { caracs, traitsEd };
       }
 
       function openForm(id) {
         editingId = id;
         $("#form-error").textContent = "";
-        $("#traits-list").innerHTML = "";
 
         if (id) {
           const m = metatypes.find((x) => x.id === id);
@@ -1366,25 +1503,14 @@
           $("#f-categorie").value = m.categorie || "";
           $("#f-image").value = m.image || "";
           $("#f-desc").value = m.description || "";
-          const c = m.carac || {};
-          $("#f-for").value = c.FOR ?? 0;
-          $("#f-agi").value = c.AGI ?? 0;
-          $("#f-vol").value = c.VOL ?? 0;
-          $("#f-log").value = c.LOG ?? 0;
-          $("#f-cha").value = c.CHA ?? 0;
-          $("#f-ana").value = c.ANA ?? 0;
-          (m.traits || []).forEach((t) => addTraitRow(t));
+          buildEditionForm(getCaracs(m), getTraits(m));
         } else {
           $("#form-title").textContent = "Ajouter un métatype";
           ["#f-nom", "#f-categorie", "#f-image", "#f-desc"].forEach(
             (s) => ($(s).value = ""),
           );
-          ["#f-for", "#f-agi", "#f-vol", "#f-log", "#f-cha", "#f-ana"].forEach(
-            (s) => ($(s).value = 0),
-          );
+          buildEditionForm({}, {});
         }
-        if (!id || !(metatypes.find((x) => x.id === id)?.traits || []).length)
-          addTraitRow("");
         updateNameSuggestion();
         openOverlay("overlay-form");
       }
@@ -1397,23 +1523,14 @@
             "Le nom et la catégorie sont obligatoires.";
           return;
         }
-        const traits = $$("#traits-list .trait-row input")
-          .map((i) => i.value.trim())
-          .filter(Boolean);
+        const { caracs, traitsEd } = collectEditions();
         const payload = {
           nom,
           categorie,
           image: $("#f-image").value.trim(),
           description: $("#f-desc").value.trim(),
-          carac: {
-            FOR: Number($("#f-for").value) || 0,
-            AGI: Number($("#f-agi").value) || 0,
-            VOL: Number($("#f-vol").value) || 0,
-            LOG: Number($("#f-log").value) || 0,
-            CHA: Number($("#f-cha").value) || 0,
-            ANA: Number($("#f-ana").value) || 0,
-          },
-          traits,
+          caracs,
+          traitsEd,
         };
 
         if (IS_DEMO) {
@@ -1424,7 +1541,11 @@
 
         try {
           if (editingId) {
-            await fb.updateDoc(fb.doc(db, "metatypes", editingId), payload);
+            await fb.updateDoc(fb.doc(db, "metatypes", editingId), {
+              ...payload,
+              carac: fb.deleteField(), // anciens champs, migrés vers
+              traits: fb.deleteField(), // "caracs" et "traitsEd"
+            });
           } else {
             await fb.addDoc(fb.collection(db, "metatypes"), {
               ...payload,
